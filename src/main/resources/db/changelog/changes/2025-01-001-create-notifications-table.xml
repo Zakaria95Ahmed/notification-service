@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="2025-01-001-create-notifications-table" author="nova">
+        <createTable tableName="notifications">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" primaryKeyName="pk_notifications" nullable="false"/>
+            </column>
+            <column name="recipient_email" type="VARCHAR(255)">
+                <constraints nullable="true"/>
+            </column>
+            <column name="recipient_phone" type="VARCHAR(32)">
+                <constraints nullable="true"/>
+            </column>
+            <column name="type" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="subject" type="VARCHAR(255)">
+                <constraints nullable="true"/>
+            </column>
+            <column name="message" type="TEXT">
+                <constraints nullable="true"/>
+            </column>
+            <column name="status" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="transaction_reference" type="VARCHAR(64)">
+                <constraints nullable="true"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <sql>
+            ALTER TABLE notifications
+                ADD CONSTRAINT chk_notifications_type CHECK (type IN ('EMAIL', 'SMS')),
+                ADD CONSTRAINT chk_notifications_status CHECK (status IN ('SENT', 'FAILED'));
+        </sql>
+
+        <createIndex tableName="notifications" indexName="idx_notifications_recipient_email">
+            <column name="recipient_email"/>
+        </createIndex>
+
+        <createIndex tableName="notifications" indexName="idx_notifications_transaction_reference">
+            <column name="transaction_reference"/>
+        </createIndex>
+
+        <rollback>
+            <dropTable tableName="notifications"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
