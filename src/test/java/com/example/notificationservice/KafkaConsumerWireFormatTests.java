@@ -1,11 +1,11 @@
 package com.example.notificationservice;
 
-import com.example.notificationservice.enums.transaction.Currency;
-import com.example.notificationservice.enums.transaction.TransactionDirection;
-import com.example.notificationservice.enums.transaction.TransactionStatus;
-import com.example.notificationservice.kafka.dto.BalanceUpdateEvent;
-import com.example.notificationservice.kafka.dto.UserRegistrationEvent;
 import com.example.notificationservice.service.EmailService;
+import com.novabank.contracts.enums.Currency;
+import com.novabank.contracts.enums.TransactionDirection;
+import com.novabank.contracts.enums.TransactionStatus;
+import com.novabank.contracts.events.BalanceUpdateEvent;
+import com.novabank.contracts.events.UserRegistrationEvent;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.internals.RecordHeader;
@@ -65,6 +65,7 @@ class KafkaConsumerWireFormatTests {
     }
 
     @Autowired
+    @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
     private EmbeddedKafkaBroker embeddedKafka;
 
     @MockitoBean
@@ -82,8 +83,8 @@ class KafkaConsumerWireFormatTests {
                 }
                 """;
 
-        sendRaw("user-registered-events", "0010000001", rawJson,
-                "com.example.useraccountservice.kafka.dto.UserRegistrationEvent");
+        // KI-73: logical __TypeId__ replaces legacy class-name header (no legacy aliases per KI-56)
+        sendRaw("user-registered-events", "0010000001", rawJson, "userRegistered");
 
         ArgumentCaptor<UserRegistrationEvent> captor = ArgumentCaptor.forClass(UserRegistrationEvent.class);
         verify(emailService, timeout(10_000)).sendWelcomeEmail(captor.capture());
@@ -113,8 +114,8 @@ class KafkaConsumerWireFormatTests {
                 }
                 """;
 
-        sendRaw("balance-update-notification-events", "0010000001", rawJson,
-                "com.example.useraccountservice.kafka.dto.BalanceUpdateEvent");
+        // KI-73: logical __TypeId__ replaces legacy class-name header (no legacy aliases per KI-56)
+        sendRaw("balance-update-notification-events", "0010000001", rawJson, "balanceUpdate");
 
         ArgumentCaptor<BalanceUpdateEvent> captor = ArgumentCaptor.forClass(BalanceUpdateEvent.class);
         verify(emailService, timeout(10_000)).sendTransactionAlertEmail(captor.capture());
@@ -134,8 +135,7 @@ class KafkaConsumerWireFormatTests {
 
     @Test
     void malformedJsonMessageDoesNotBlockSubsequentValidMessage() throws Exception {
-        sendRaw("balance-update-notification-events", "0010000001", "{not-valid-json",
-                "com.example.useraccountservice.kafka.dto.BalanceUpdateEvent");
+        sendRaw("balance-update-notification-events", "0010000001", "{not-valid-json", "balanceUpdate");
 
         String validJson = """
                 {
@@ -151,8 +151,7 @@ class KafkaConsumerWireFormatTests {
                 }
                 """;
 
-        sendRaw("balance-update-notification-events", "0010000002", validJson,
-                "com.example.useraccountservice.kafka.dto.BalanceUpdateEvent");
+        sendRaw("balance-update-notification-events", "0010000002", validJson, "balanceUpdate");
 
         ArgumentCaptor<BalanceUpdateEvent> captor = ArgumentCaptor.forClass(BalanceUpdateEvent.class);
         verify(emailService, timeout(10_000).atLeastOnce()).sendTransactionAlertEmail(captor.capture());

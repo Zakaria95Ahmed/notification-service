@@ -1,8 +1,8 @@
 package com.example.notificationservice.kafka.service;
 
-import com.example.notificationservice.kafka.dto.BalanceUpdateEvent;
-import com.example.notificationservice.kafka.dto.UserRegistrationEvent;
 import com.example.notificationservice.service.EmailService;
+import com.novabank.contracts.events.BalanceUpdateEvent;
+import com.novabank.contracts.events.UserRegistrationEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;

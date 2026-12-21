@@ -66,3 +66,7 @@ out/
 ### OS ###
 .DS_Store
 Thumbs.db
+ua.txt
+tx.txt
+notif.txt
+databasechangelog.csv

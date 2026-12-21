@@ -1,9 +1,9 @@
 package com.example.notificationservice;
 
-import com.example.notificationservice.kafka.dto.BalanceUpdateEvent;
-import com.example.notificationservice.kafka.dto.UserRegistrationEvent;
 import com.example.notificationservice.kafka.service.NotificationConsumerListener;
 import com.example.notificationservice.service.EmailService;
+import com.novabank.contracts.events.BalanceUpdateEvent;
+import com.novabank.contracts.events.UserRegistrationEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
