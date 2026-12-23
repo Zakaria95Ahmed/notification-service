@@ -1,11 +1,11 @@
 package com.example.notificationservice.service;
 
-import com.novabank.contracts.events.BalanceUpdateEvent;
-import com.novabank.contracts.events.UserRegistrationEvent;
+import com.novabank.contracts.events.BalanceChangedEvent;
+import com.novabank.contracts.events.UserRegisteredEvent;
 
 public interface EmailService {
 
-    void sendWelcomeEmail(UserRegistrationEvent event);
+    void sendWelcomeEmail(UserRegisteredEvent event);
 
-    void sendTransactionAlertEmail(BalanceUpdateEvent event);
+    void sendTransactionAlertEmail(BalanceChangedEvent event);
 }

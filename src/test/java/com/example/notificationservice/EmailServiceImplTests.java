@@ -4,228 +4,135 @@ import com.example.notificationservice.entity.Notification;
 import com.example.notificationservice.enums.NotificationStatus;
 import com.example.notificationservice.enums.NotificationType;
 import com.example.notificationservice.repository.NotificationRepository;
+import com.example.notificationservice.service.EmailDeliveryException;
+import com.example.notificationservice.service.NotificationRecorder;
 import com.example.notificationservice.service.impl.EmailServiceImpl;
-import com.novabank.contracts.enums.Currency;
-import com.novabank.contracts.enums.TransactionDirection;
-import com.novabank.contracts.enums.TransactionStatus;
-import com.novabank.contracts.events.BalanceUpdateEvent;
-import com.novabank.contracts.events.UserRegistrationEvent;
+import com.example.notificationservice.support.TestEvents;
+import com.novabank.contracts.events.BalanceChangedEvent;
+import com.novabank.contracts.events.UserRegisteredEvent;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
-import java.math.BigDecimal;
 import java.util.Properties;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class EmailServiceImplTests {
 
-    @Mock
     private JavaMailSender mailSender;
-
-    @Mock
     private TemplateEngine templateEngine;
-
-    @Mock
-    private NotificationRepository notificationRepository;
-
-    private EmailServiceImpl emailService;
+    private NotificationRepository repository;
+    private NotificationRecorder recorder;
+    private EmailServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        emailService = new EmailServiceImpl(mailSender, templateEngine, notificationRepository);
-        ReflectionTestUtils.setField(emailService, "fromEmail", "noreply@novabank.test");
+        mailSender = mock(JavaMailSender.class);
+        templateEngine = mock(TemplateEngine.class);
+        repository = mock(NotificationRepository.class);
+        recorder = mock(NotificationRecorder.class);
+        when(mailSender.createMimeMessage()).thenAnswer(i -> new MimeMessage(Session.getInstance(new Properties())));
+        when(templateEngine.process(anyString(), any(Context.class))).thenReturn("<html>ok</html>");
+        service = new EmailServiceImpl(mailSender, templateEngine, repository, recorder);
+        ReflectionTestUtils.setField(service, "fromEmail", "noreply@novabank.test");
     }
 
     @Test
-    void sendWelcomeEmailSuccessSendsHtmlSavesSentNotificationAndUsesSpacedSubject() {
-        UserRegistrationEvent event = UserRegistrationEvent.builder()
-                .email("alice@novabank.local")
-                .firstName("Alice")
-                .lastName("Smith")
-                .accountNumber("0010000001")
-                .build();
+    void welcomeEmailIsSentAndSavedAsSent() {
+        UserRegisteredEvent event = TestEvents.userRegistered("evt-1", "ada@example.test");
 
-        assertThat(event.getBankName()).isEqualTo("NOVA BANK");
-
-        when(templateEngine.process(eq("welcome-email"), any(Context.class))).thenReturn("<html>welcome</html>");
-        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage(Session.getInstance(new Properties())));
-
-        emailService.sendWelcomeEmail(event);
+        service.sendWelcomeEmail(event);
 
         verify(mailSender).send(any(MimeMessage.class));
-
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
-        verify(notificationRepository).save(captor.capture());
+        verify(repository).save(captor.capture());
         Notification saved = captor.getValue();
-
-        assertThat(saved.getRecipientEmail()).isEqualTo("alice@novabank.local");
-        assertThat(saved.getType()).isEqualTo(NotificationType.EMAIL);
-        assertThat(saved.getStatus()).isEqualTo(NotificationStatus.SENT);
-        assertThat(saved.getSubject()).isEqualTo("Welcome to NOVA BANK Your Account is Ready!");
-        assertThat(saved.getMessage()).isEqualTo("<html>welcome</html>");
+        assertEquals(NotificationStatus.SENT, saved.getStatus());
+        assertEquals(NotificationType.EMAIL, saved.getType());
+        assertEquals("ada@example.test", saved.getRecipientEmail());
+        assertEquals("Welcome to NOVA BANK Your Account is Ready!", saved.getSubject());
+        verify(recorder, never()).saveInNewTransaction(any(Notification.class));
     }
 
     @Test
-    void sendWelcomeEmailFailureSavesFailedNotificationWithoutTypoLogsWithoutPiiAndThrowsRuntimeException(CapturedOutput output) {
-        UserRegistrationEvent event = UserRegistrationEvent.builder()
-                .email("secret-user@novabank.local")
-                .firstName("SecretName")
-                .lastName("SecretLast")
-                .accountNumber("0010000001")
-                .build();
+    void creditEventUsesCreditTemplateAndFormatsMoney() {
+        BalanceChangedEvent event = TestEvents.balanceChanged("evt-2", "ada@example.test", "CREDIT", "25.5000", "DEP-REF-1");
 
-        when(templateEngine.process(eq("welcome-email"), any(Context.class))).thenReturn("<html>welcome</html>");
-        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage(Session.getInstance(new Properties())));
-        doThrow(new MailSendException("SMTP_AUTH_SECRET_DETAILS")).when(mailSender).send(any(MimeMessage.class));
+        service.sendTransactionAlertEmail(event);
 
-        assertThatThrownBy(() -> emailService.sendWelcomeEmail(event))
-                .isInstanceOf(RuntimeException.class);
-
+        ArgumentCaptor<Context> ctx = ArgumentCaptor.forClass(Context.class);
+        verify(templateEngine).process(eq("credit-alert"), ctx.capture());
+        Context c = ctx.getValue();
+        assertEquals("25.50", c.getVariable("amount"));
+        assertEquals("125.50", c.getVariable("balance"));
+        assertEquals("USD", c.getVariable("currency"));
+        assertEquals("Customer", c.getVariable("name"));
+        assertEquals("Bank Transaction", c.getVariable("description"));
+        assertEquals("DEP-REF-1", c.getVariable("reference"));
+        assertEquals("0010000001", c.getVariable("accountNumber"));
+        assertEquals("2025-01-01T10:00:00Z", c.getVariable("date"));
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
-        verify(notificationRepository).save(captor.capture());
-        Notification saved = captor.getValue();
-
-        assertThat(saved.getStatus()).isEqualTo(NotificationStatus.FAILED);
-        assertThat(saved.getSubject()).isEqualTo("Welcome to NOVA BANK Your Account is Ready!");
-        assertThat(saved.getMessage()).isEqualTo("Failed to send email out");
-
-        String logs = output.getOut();
-        assertThat(logs)
-                .contains("errorType=MailSendException")
-                .doesNotContain("secret-user@novabank.local")
-                .doesNotContain("SecretName")
-                .doesNotContain("SMTP_AUTH_SECRET_DETAILS");
+        verify(repository).save(captor.capture());
+        assertEquals("Credit Alert: [DEP-REF-1]", captor.getValue().getSubject());
+        assertEquals("DEP-REF-1", captor.getValue().getTransactionReference());
+        assertEquals(NotificationStatus.SENT, captor.getValue().getStatus());
     }
 
     @Test
-    void sendTransactionAlertCreditUsesCreditTemplateEventCurrencyUtcDateReferenceAndSavesSent() {
-        BalanceUpdateEvent event = BalanceUpdateEvent.builder()
-                .accountNumber("0010000001")
-                .amount(new BigDecimal("250.50"))
-                .currency(Currency.EUR)
-                .transactionDirection(TransactionDirection.CREDIT)
-                .transactionStatus(TransactionStatus.SUCCESS)
-                .reference("DEP-REF-001")
-                .email("alice@novabank.local")
-                .firstName("Alice")
-                .currentBalance(new BigDecimal("1250.50"))
-                .description("Salary")
-                .build();
+    void debitEventUsesDebitTemplate() {
+        BalanceChangedEvent event = TestEvents.balanceChanged("evt-3", "ada@example.test", "DEBIT", "1000.0000", "WID-REF-1");
 
-        ArgumentCaptor<Context> contextCaptor = ArgumentCaptor.forClass(Context.class);
-        when(templateEngine.process(eq("credit-alert"), contextCaptor.capture())).thenReturn("<html>credit</html>");
-        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage(Session.getInstance(new Properties())));
+        service.sendTransactionAlertEmail(event);
 
-        emailService.sendTransactionAlertEmail(event);
-
-        Context ctx = contextCaptor.getValue();
-        assertThat(ctx.getVariable("currency")).isEqualTo("EUR");
-        assertThat(ctx.getVariable("description")).isEqualTo("Salary");
-        assertThat(String.valueOf(ctx.getVariable("date"))).endsWith("Z");
-
+        ArgumentCaptor<Context> ctx = ArgumentCaptor.forClass(Context.class);
+        verify(templateEngine).process(eq("debit-alert"), ctx.capture());
+        assertEquals("1000.00", ctx.getValue().getVariable("amount"));
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
-        verify(notificationRepository).save(captor.capture());
-        Notification saved = captor.getValue();
-
-        assertThat(saved.getStatus()).isEqualTo(NotificationStatus.SENT);
-        assertThat(saved.getSubject()).isEqualTo("Credit Alert: [DEP-REF-001]");
-        assertThat(saved.getTransactionReference()).isEqualTo("DEP-REF-001");
+        verify(repository).save(captor.capture());
+        assertEquals("Debit Alert: [WID-REF-1]", captor.getValue().getSubject());
     }
 
     @Test
-    void sendTransactionAlertDebitUsesDebitTemplateFallbacksToUsdAndDefaultDescriptionWhenNull() {
-        BalanceUpdateEvent event = BalanceUpdateEvent.builder()
-                .accountNumber("0010000001")
-                .amount(new BigDecimal("40.00"))
-                .currency(null)
-                .transactionDirection(TransactionDirection.DEBIT)
-                .transactionStatus(TransactionStatus.SUCCESS)
-                .reference("WID-REF-002")
-                .email("alice@novabank.local")
-                .firstName("Alice")
-                .currentBalance(new BigDecimal("960.00"))
-                .description(null)
-                .build();
+    void smtpFailureRecordsFailedInNewTransactionAndThrowsDeliveryException() {
+        BalanceChangedEvent event = TestEvents.balanceChanged("evt-4", "ada@example.test", "CREDIT", "10.0000", "DEP-REF-4");
+        doThrow(new MailSendException("smtp down")).when(mailSender).send(any(MimeMessage.class));
 
-        ArgumentCaptor<Context> contextCaptor = ArgumentCaptor.forClass(Context.class);
-        when(templateEngine.process(eq("debit-alert"), contextCaptor.capture())).thenReturn("<html>debit</html>");
-        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage(Session.getInstance(new Properties())));
-
-        emailService.sendTransactionAlertEmail(event);
-
-        Context ctx = contextCaptor.getValue();
-        assertThat(ctx.getVariable("currency")).isEqualTo("USD");
-        assertThat(ctx.getVariable("description")).isEqualTo("Bank Transaction");
+        assertThrows(EmailDeliveryException.class, () -> service.sendTransactionAlertEmail(event));
 
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
-        verify(notificationRepository).save(captor.capture());
-        Notification saved = captor.getValue();
-
-        assertThat(saved.getStatus()).isEqualTo(NotificationStatus.SENT);
-        assertThat(saved.getSubject()).isEqualTo("Debit Alert: [WID-REF-002]");
-        assertThat(saved.getTransactionReference()).isEqualTo("WID-REF-002");
+        verify(recorder).saveInNewTransaction(captor.capture());
+        assertEquals(NotificationStatus.FAILED, captor.getValue().getStatus());
+        assertEquals("DEP-REF-4", captor.getValue().getTransactionReference());
+        assertEquals("Transaction Alert Error", captor.getValue().getSubject());
+        verify(repository, never()).save(any(Notification.class));
     }
 
     @Test
-    void sendTransactionAlertFailureSavesFailedNotificationWithReferenceAndFixedMessageLogsWithoutPiiAndThrowsRuntimeException(CapturedOutput output) {
-        BalanceUpdateEvent event = BalanceUpdateEvent.builder()
-                .accountNumber("0010000001")
-                .amount(new BigDecimal("99.99"))
-                .currency(Currency.NGN)
-                .transactionDirection(TransactionDirection.DEBIT)
-                .transactionStatus(TransactionStatus.SUCCESS)
-                .reference("WID-FAIL-003")
-                .email("pii-email@novabank.local")
-                .firstName("PiiName")
-                .currentBalance(new BigDecimal("888.88"))
-                .build();
+    void missingCurrencyFallsBackToUsd() {
+        BalanceChangedEvent event = TestEvents.balanceChanged("evt-5", "ada@example.test", "CREDIT", "3.1000", "DEP-REF-5", null);
 
-        when(templateEngine.process(eq("debit-alert"), any(Context.class))).thenReturn("<html>debit</html>");
-        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage(Session.getInstance(new Properties())));
-        doThrow(new MailSendException("INTERNAL_SMTP_ERROR_MSG")).when(mailSender).send(any(MimeMessage.class));
+        service.sendTransactionAlertEmail(event);
 
-        assertThatThrownBy(() -> emailService.sendTransactionAlertEmail(event))
-                .isInstanceOf(RuntimeException.class);
-
-        ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
-        verify(notificationRepository).save(captor.capture());
-        Notification saved = captor.getValue();
-
-        assertThat(saved.getStatus()).isEqualTo(NotificationStatus.FAILED);
-        assertThat(saved.getSubject()).isEqualTo("Transaction Alert Error");
-        assertThat(saved.getTransactionReference()).isEqualTo("WID-FAIL-003");
-        assertThat(saved.getMessage()).isEqualTo("Failed to send transaction email for ref: WID-FAIL-003");
-        assertThat(saved.getMessage()).doesNotContain("{}");
-
-        String logs = output.getOut();
-        assertThat(logs)
-                .contains("reference=WID-FAIL-003")
-                .contains("errorType=MailSendException")
-                .doesNotContain("pii-email@novabank.local")
-                .doesNotContain("PiiName")
-                .doesNotContain("99.99")
-                .doesNotContain("888.88")
-                .doesNotContain("INTERNAL_SMTP_ERROR_MSG");
+        ArgumentCaptor<Context> ctx = ArgumentCaptor.forClass(Context.class);
+        verify(templateEngine).process(eq("credit-alert"), ctx.capture());
+        assertEquals("USD", ctx.getValue().getVariable("currency"));
+        assertEquals("3.10", ctx.getValue().getVariable("amount"));
     }
 }

@@ -1,8 +1,8 @@
 package com.example.notificationservice.kafka.service;
 
-import com.example.notificationservice.service.EmailService;
-import com.novabank.contracts.events.BalanceUpdateEvent;
-import com.novabank.contracts.events.UserRegistrationEvent;
+import com.novabank.contracts.constants.KafkaTopics;
+import com.novabank.contracts.events.BalanceChangedEvent;
+import com.novabank.contracts.events.UserRegisteredEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -13,29 +13,17 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class NotificationConsumerListener {
 
-    private final EmailService emailService;
+    private final NotificationEventHandler handler;
 
-    @KafkaListener(topics = "user-registered-events", groupId = "notification-group")
-    public void consumerUserRegisteredEvent(UserRegistrationEvent event) {
+    @KafkaListener(topics = KafkaTopics.USER_REGISTERED, groupId = "notification-group")
+    public void onUserRegistered(UserRegisteredEvent event) {
         log.info("Received user registered event");
-        try {
-            emailService.sendWelcomeEmail(event);
-        } catch (Exception e) {
-            // KI-40 & KI-43: log errorType without PII/message; exception swallowing preserved until Phase 2 DLT/retry
-            log.error("Error processing user registered event (errorType={})", e.getClass().getSimpleName());
-        }
+        handler.handleUserRegistered(event);
     }
 
-    @KafkaListener(topics = "balance-update-notification-events", groupId = "notification-group")
-    public void consumerBalanceUpdateEvent(BalanceUpdateEvent event) {
-        String reference = event != null ? event.getReference() : null;
-        log.info("Received balance update event (reference={})", reference);
-        try {
-            emailService.sendTransactionAlertEmail(event);
-        } catch (Exception e) {
-            // KI-40 & KI-43: log reference + errorType without PII/message; exception swallowing preserved until Phase 2 DLT/retry
-            log.error("Error processing balance update event (reference={}, errorType={})",
-                    reference, e.getClass().getSimpleName());
-        }
+    @KafkaListener(topics = KafkaTopics.ACCOUNT_BALANCE_CHANGED, groupId = "notification-group")
+    public void onBalanceChanged(BalanceChangedEvent event) {
+        log.info("Received balance changed event");
+        handler.handleBalanceChanged(event);
     }
 }
