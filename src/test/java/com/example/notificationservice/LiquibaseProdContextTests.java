@@ -82,7 +82,7 @@ class LiquibaseProdContextTests {
                 "message",
                 "status",
                 "transaction_reference",
-                "created_at"
+                "created_at", "read_at"
         );
 
         List<String> indexes = jdbcTemplate.queryForList(
