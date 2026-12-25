@@ -22,4 +22,7 @@ USER app
 
 EXPOSE 8083 8093
 
-ENTRYPOINT ["java", "-Duser.timezone=UTC", "-jar", "app.jar"]
+# Container health for Docker/compose: readiness on the management port (needs BusyBox wget in the runtime image).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:${MANAGEMENT_PORT:-8093}/actuator/health/readiness || exit 1
+
+ENTRYPOINT ["java","-XX:MaxRAMPercentage=75.0","-XX:+ExitOnOutOfMemoryError","-Duser.timezone=UTC","-jar","app.jar"]
