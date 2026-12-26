@@ -23,7 +23,14 @@ jobs:
           distribution: 'corretto'
           cache: 'maven'
       - name: Build with Maven
-        run: mvn -B -s settings-ci.xml clean verify
+        run: |
+          set +e
+          mvn -B -s settings-ci.xml clean verify 2>&1 | tee mvn.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E 'Failed to execute goal|Could not (resolve|transfer)|Unauthorized|status code: 40|^\[ERROR\] +[A-Za-z0-9_.$]+:[0-9]+|Tests run:.*(Failures|Errors): [1-9]' mvn.log | cut -c1-300 | awk '!s[$0]++' | head -10 | while IFS= read -r l; do echo "::error::$l"; done
+          fi
+          exit "$rc"
         env:
           NOVA_PACKAGES_TOKEN: ${{ secrets.NOVA_PACKAGES_TOKEN }}
 
