@@ -25,6 +25,9 @@ jobs:
       - name: Build with Maven
         run: |
           set +e
+          tl=${#NOVA_PACKAGES_TOKEN}
+          code=$(curl -s -o /dev/null -w '%{http_code}' -u "Zakaria95Ahmed:${NOVA_PACKAGES_TOKEN}" https://maven.pkg.github.com/Zakaria95Ahmed/nova-contracts/com/novabank/nova-contracts/0.2.0-SNAPSHOT/maven-metadata.xml)
+          echo "::warning::DIAG token-length=$tl metadata-http=$code"
           mvn -B -s settings-ci.xml clean verify 2>&1 | tee mvn.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
